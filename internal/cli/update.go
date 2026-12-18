@@ -1,6 +1,7 @@
 package cli
 
 import (
+	fleetcmd "github.com/dl-alexandre/X-CLI/internal/fleetcmd"
 	"github.com/dl-alexandre/cli-tools/update"
 	"github.com/dl-alexandre/cli-tools/version"
 )
@@ -8,6 +9,10 @@ import (
 // AutoUpdateCheck performs a background update check (for use at startup)
 // It returns immediately and doesn't block
 func AutoUpdateCheck() {
+	if !fleetcmd.AllowNotice() {
+		return
+	}
+
 	checker := update.New(update.Config{
 		CurrentVersion: version.Version,
 		BinaryName:     version.BinaryName,

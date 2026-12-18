@@ -44,9 +44,23 @@ func TestSchedule(t *testing.T) {
 	}
 }
 
+func TestScheduleRejectsIdenticalPendingPost(t *testing.T) {
+	store := &ScheduleStore{
+		filePath: filepath.Join(t.TempDir(), "scheduled.json"),
+		tweets:   make(map[string]ScheduledTweet),
+	}
+	future := time.Now().Add(time.Hour).Truncate(time.Second)
+	if _, err := store.Schedule("same text", future); err != nil {
+		t.Fatalf("first Schedule() error = %v", err)
+	}
+	if _, err := store.Schedule("same text", future); !errors.Is(err, ErrDuplicateSchedule) {
+		t.Fatalf("second Schedule() error = %v, want ErrDuplicateSchedule", err)
+	}
+}
+
 func TestScheduleEmptyText(t *testing.T) {
 	store := &ScheduleStore{
-		filePath: filepath.Join(os.TempDir(), "test-scheduled.json"),
+		filePath: filepath.Join(t.TempDir(), "scheduled.json"),
 		tweets:   make(map[string]ScheduledTweet),
 	}
 
@@ -64,7 +78,7 @@ func TestScheduleEmptyText(t *testing.T) {
 
 func TestScheduleTimeInPast(t *testing.T) {
 	store := &ScheduleStore{
-		filePath: filepath.Join(os.TempDir(), "test-scheduled.json"),
+		filePath: filepath.Join(t.TempDir(), "scheduled.json"),
 		tweets:   make(map[string]ScheduledTweet),
 	}
 
@@ -104,7 +118,7 @@ func TestList(t *testing.T) {
 
 func TestListPending(t *testing.T) {
 	store := &ScheduleStore{
-		filePath: filepath.Join(os.TempDir(), "test-scheduled.json"),
+		filePath: filepath.Join(t.TempDir(), "scheduled.json"),
 		tweets:   make(map[string]ScheduledTweet),
 	}
 
@@ -154,7 +168,7 @@ func TestCancel(t *testing.T) {
 
 func TestCancelNotFound(t *testing.T) {
 	store := &ScheduleStore{
-		filePath: filepath.Join(os.TempDir(), "test-scheduled.json"),
+		filePath: filepath.Join(t.TempDir(), "scheduled.json"),
 		tweets:   make(map[string]ScheduledTweet),
 	}
 
@@ -166,7 +180,7 @@ func TestCancelNotFound(t *testing.T) {
 
 func TestCancelAlreadyPosted(t *testing.T) {
 	store := &ScheduleStore{
-		filePath: filepath.Join(os.TempDir(), "test-scheduled.json"),
+		filePath: filepath.Join(t.TempDir(), "scheduled.json"),
 		tweets:   make(map[string]ScheduledTweet),
 	}
 
@@ -181,7 +195,7 @@ func TestCancelAlreadyPosted(t *testing.T) {
 
 func TestCancelAlreadyCancelled(t *testing.T) {
 	store := &ScheduleStore{
-		filePath: filepath.Join(os.TempDir(), "test-scheduled.json"),
+		filePath: filepath.Join(t.TempDir(), "scheduled.json"),
 		tweets:   make(map[string]ScheduledTweet),
 	}
 
@@ -209,6 +223,9 @@ func TestMarkPosted(t *testing.T) {
 	now := time.Now()
 	store.tweets["1"] = ScheduledTweet{ID: "1", Text: "Test", Scheduled: now.Add(1 * time.Hour), Status: "pending"}
 
+	if err := store.ClaimPosting("1"); err != nil {
+		t.Fatalf("ClaimPosting failed: %v", err)
+	}
 	err = store.MarkPosted("1")
 	if err != nil {
 		t.Fatalf("MarkPosted failed: %v", err)
@@ -218,11 +235,63 @@ func TestMarkPosted(t *testing.T) {
 	if tweet.Status != "posted" {
 		t.Errorf("Expected status 'posted', got '%s'", tweet.Status)
 	}
+	if err := store.ClaimPosting("1"); !errors.Is(err, ErrAlreadyPosted) {
+		t.Errorf("ClaimPosting after success = %v, want ErrAlreadyPosted", err)
+	}
+}
+
+func TestClaimPostingIsExclusiveAcrossStoreInstances(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "scheduled.json")
+	store, err := NewScheduleStoreAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tweet, err := store.Schedule("fixture only", time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondStore, err := NewScheduleStoreAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ClaimPosting(tweet.ID); err != nil {
+		t.Fatalf("first ClaimPosting() error = %v", err)
+	}
+	if err := secondStore.ClaimPosting(tweet.ID); !errors.Is(err, ErrAlreadyAttempted) {
+		t.Fatalf("second ClaimPosting() error = %v, want ErrAlreadyAttempted", err)
+	}
+	if err := store.MarkUnknown(tweet.ID, errors.New("fixture transport error")); err != nil {
+		t.Fatalf("MarkUnknown() error = %v", err)
+	}
+	if err := secondStore.ClaimPosting(tweet.ID); !errors.Is(err, ErrAlreadyAttempted) {
+		t.Fatalf("retry ClaimPosting() error = %v, want ErrAlreadyAttempted", err)
+	}
+	loaded, err := NewScheduleStoreAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := loaded.Get(tweet.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.Status != "unknown" || stored.LastError != "fixture transport error" {
+		t.Fatalf("stored attempt = %#v, want unknown fixture failure", stored)
+	}
+}
+
+func TestCannotCancelAttemptedPost(t *testing.T) {
+	store := &ScheduleStore{
+		filePath: filepath.Join(t.TempDir(), "scheduled.json"),
+		tweets:   map[string]ScheduledTweet{"1": {ID: "1", Text: "fixture", Scheduled: time.Now(), Status: "posting"}},
+	}
+	if err := store.Cancel("1"); !errors.Is(err, ErrAlreadyAttempted) {
+		t.Fatalf("Cancel() error = %v, want ErrAlreadyAttempted", err)
+	}
 }
 
 func TestGetDue(t *testing.T) {
 	store := &ScheduleStore{
-		filePath: filepath.Join(os.TempDir(), "test-scheduled.json"),
+		filePath: filepath.Join(t.TempDir(), "scheduled.json"),
 		tweets:   make(map[string]ScheduledTweet),
 	}
 
@@ -270,7 +339,7 @@ func TestDelete(t *testing.T) {
 
 func TestDeleteNotFound(t *testing.T) {
 	store := &ScheduleStore{
-		filePath: filepath.Join(os.TempDir(), "test-scheduled.json"),
+		filePath: filepath.Join(t.TempDir(), "scheduled.json"),
 		tweets:   make(map[string]ScheduledTweet),
 	}
 
@@ -468,7 +537,7 @@ func TestPersistence(t *testing.T) {
 
 func TestCount(t *testing.T) {
 	store := &ScheduleStore{
-		filePath: filepath.Join(os.TempDir(), "test-scheduled.json"),
+		filePath: filepath.Join(t.TempDir(), "scheduled.json"),
 		tweets:   make(map[string]ScheduledTweet),
 	}
 

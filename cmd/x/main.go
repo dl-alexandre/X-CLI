@@ -7,6 +7,7 @@ import (
 
 	"github.com/alecthomas/kong"
 	"github.com/dl-alexandre/X-CLI/internal/cli"
+	fleetcmd "github.com/dl-alexandre/X-CLI/internal/fleetcmd"
 	cliver "github.com/dl-alexandre/cli-tools/version"
 	kongcompletion "github.com/jotaen/kong-completion"
 )
@@ -18,6 +19,12 @@ var (
 )
 
 func main() {
+	(fleetcmd.Config{
+		Name: "x", Version: version, Repository: "dl-alexandre/X-CLI",
+		Model:       func() any { return &cli.CLI{} },
+		Credentials: [][]string{{"X_AUTH_TOKEN", "X_CT0"}},
+	}).Start()
+
 	// Set version info in cli-tools
 	cliver.Version = version
 	cliver.GitCommit = gitCommit
@@ -59,7 +66,7 @@ func main() {
 	}()
 
 	if err := ctx.Run(&c.Globals); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		fleetcmd.Report(err, fleetcmd.MachineOutput(os.Args[1:], true))
 		os.Exit(1)
 	}
 }
