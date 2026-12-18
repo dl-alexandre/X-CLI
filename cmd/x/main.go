@@ -7,7 +7,7 @@ import (
 
 	"github.com/alecthomas/kong"
 	"github.com/dl-alexandre/X-CLI/internal/cli"
-	fleetcmd "github.com/dl-alexandre/X-CLI/internal/fleetcmd"
+	fleetcmd "github.com/dl-alexandre/cli-tools/command"
 	cliver "github.com/dl-alexandre/cli-tools/version"
 	kongcompletion "github.com/jotaen/kong-completion"
 )

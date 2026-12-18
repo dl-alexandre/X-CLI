@@ -6,7 +6,7 @@ require (
 	github.com/alecthomas/kong v1.17.0
 	github.com/chromedp/cdproto v0.161.6
 	github.com/chromedp/chromedp v0.24.8
-	github.com/dl-alexandre/cli-tools v0.1.0
+	github.com/dl-alexandre/cli-tools v0.1.1
 	github.com/jotaen/kong-completion v0.0.15
 	github.com/mattn/go-isatty v0.0.24
 	github.com/refraction-networking/utls v1.8.2
