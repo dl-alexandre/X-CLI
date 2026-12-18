@@ -137,138 +137,17 @@ Returns:
 
 ---
 
-## Custom Output Templates
+## Custom output
 
-X-CLI supports custom output templates using Go template syntax for flexible output formatting:
-
-### Basic Usage
+Use JSON output to inspect the fields available for a user or a search, then
+select the values you need in your pipeline.
 
 ```bash
-# Inline template for user output
-x user navalcadet --template "{{.User.Name}}: {{.User.FollowersCount}} followers"
-
-# Template from file
-x search "golang" --template tweet-format.txt
-
-# Use built-in preset
-x user navalcadet --template @user.simple
+x user navalcadet --json | jq 'keys'
+x search "golang" --json | jq .
 ```
 
-### Template Variables
-
-**User Data:**
-| Variable | Description |
-|----------|-------------|
-| `{{.User.Name}}` | Display name |
-| `{{.User.ScreenName}}` | Username (without @) |
-| `{{.User.Bio}}` | Bio text |
-| `{{.User.FollowersCount}}` | Follower count |
-| `{{.User.FollowingCount}}` | Following count |
-| `{{.User.TweetsCount}}` | Post count |
-| `{{.User.Location}}` | Location |
-| `{{.User.URL}}` | Profile URL |
-| `{{.User.Verified}}` | Verified status (bool) |
-
-**Tweet Data:**
-| Variable | Description |
-|----------|-------------|
-| `{{.Tweet.ID}}` | Post ID |
-| `{{.Tweet.Text}}` | Post text |
-| `{{.Tweet.CreatedAt}}` | Creation timestamp |
-| `{{.Tweet.Author.Name}}` | Author display name |
-| `{{.Tweet.Author.ScreenName}}` | Author username |
-| `{{.Tweet.Metrics.Likes}}` | Like count |
-| `{{.Tweet.Metrics.Retweets}}` | Repost count |
-| `{{.Tweet.Metrics.Replies}}` | Reply count |
-| `{{.Tweet.Metrics.Views}}` | View count |
-
-**Multiple Tweets:**
-| Variable | Description |
-|----------|-------------|
-| `{{.Tweets}}` | Slice of tweets |
-| `{{range .Tweets}}` | Iterate over tweets |
-| `{{count .Tweets}}` | Tweet count |
-
-### Template Functions
-
-**Text Functions:**
-| Function | Description | Example |
-|----------|-------------|---------|
-| `upper` | Uppercase | `{{.User.Name \| upper}}` |
-| `lower` | Lowercase | `{{.User.ScreenName \| lower}}` |
-| `title` | Title case | `{{.User.Name \| title}}` |
-| `trim` | Trim whitespace | `{{.User.Bio \| trim}}` |
-| `truncate` | Truncate text | `{{truncate .Tweet.Text 50}}` |
-| `replace` | Replace text | `{{.Tweet.Text \| replace "old" "new"}}` |
-
-**Number Functions:**
-| Function | Description | Example |
-|----------|-------------|---------|
-| `k` | Format as K/M | `{{.User.FollowersCount \| k}}` → 10.5K |
-| `num` | Format number | `{{.Tweet.Metrics.Likes \| num}}` |
-| `add` | Add numbers | `{{add 1 2}}` → 3 |
-
-**Date Functions:**
-| Function | Description | Example |
-|----------|-------------|---------|
-| `date` | Format date | `{{.Tweet.CreatedAt \| date "2006-01-02"}}` |
-| `reltime` | Relative time | `{{.Tweet.CreatedAt \| reltime}}` → 2h |
-
-**Extraction Functions:**
-| Function | Description | Example |
-|----------|-------------|---------|
-| `hashtag` | Extract hashtags | `{{range .Tweet.Text \| hashtag}}{{.}}{{end}}` |
-| `mention` | Extract mentions | `{{range .Tweet.Text \| mention}}{{.}}{{end}}` |
-| `url` | Extract URLs | `{{range .Tweet.Text \| url}}{{.}}{{end}}` |
-
-**Utility Functions:**
-| Function | Description | Example |
-|----------|-------------|---------|
-| `default` | Default value | `{{.User.Bio \| default "No bio"}}` |
-| `coalesce` | First non-empty | `{{coalesce .User.Name .User.ScreenName}}` |
-| `contains` | Check substring | `{{.Tweet.Text \| contains "golang"}}` |
-| `count` | Count items | `{{count .Tweets}}` |
-
-### Built-in Presets
-
-Use presets with `@preset-name`:
-
-| Preset | Output |
-|--------|--------|
-| `@user.simple` | `Name (@username)` |
-| `@user.bio` | `Name (@username)\nBio` |
-| `@user.stats` | `Name: 10.5K followers, 500 following` |
-| `@tweet.simple` | `Tweet text` |
-| `@tweet.full` | `@username: Tweet text (100 likes)` |
-| `@tweet.metrics` | `❤️ 100 🔄 50 💬 10 👁️ 1000` |
-| `@tweets.list` | List of tweets |
-| `@tweets.csv` | CSV format |
-
-### Examples
-
-**Custom user format:**
-```bash
-x user navalcadet -t "{{.User.Name}} (@{{.User.ScreenName}}) - {{.User.FollowersCount | k}} followers"
-# Output: John Doe (@johndoe) - 10.5K followers
-```
-
-**Search with custom format:**
-```bash
-x search "golang" -t "{{range .Tweets}}• {{.Text | truncate 60}} ({{.Metrics.Likes}} likes)\n{{end}}"
-```
-
-**Export to CSV:**
-```bash
-x user-posts navalcadet -t "@tweets.csv" > posts.csv
-```
-
-**Relative timestamps:**
-```bash
-x search "news" -t "[{{.Tweet.CreatedAt | reltime}}] @{{.Tweet.Author.ScreenName}}: {{.Tweet.Text}}"
-# Output: [2h] @newsite: Breaking news...
-```
-
----
+The `x template` commands manage reusable text for posts.
 
 ## Thread Posting
 
@@ -346,7 +225,7 @@ X-CLI supports powerful search filters to narrow down results:
 |------|-------------|---------|
 | `--from-user` | Filter by author | `--from-user golang` |
 | `--min-likes` | Minimum likes threshold | `--min-likes 100` |
-| `--min-reposts` | Minimum reposts | `--min-reposts 50` |
+| `--min-retweets` | Minimum reposts | `--min-retweets 50` |
 | `--date-range` | Date range (start,end) | `--date-range "2024-01-01,2024-01-31"` |
 | `--has-media` | Only posts with media | `--has-media` |
 | `--is-reply` | Only replies | `--is-reply` |
@@ -359,7 +238,7 @@ X-CLI supports powerful search filters to narrow down results:
 x search "golang" --from-user golang --min-likes 100
 
 # Find viral posts in a date range
-x search "AI" --min-likes 1000 --min-reposts 500 --date-range "2024-01-01,2024-03-31"
+x search "AI" --min-likes 1000 --min-retweets 500 --date-range "2024-01-01,2024-03-31"
 
 # Find media posts from a user
 x search "photo" --from-user navalcadet --has-media
@@ -441,18 +320,18 @@ ls ~/.config/x/video-uploads/
 
 ## Post Scheduling
 
-Schedule posts to be posted at a future time:
+Save posts in a local queue, then preview and publish them only when you run an explicit execution command. X-CLI does not run a background scheduler.
 
 ### Basic Usage
 
 ```bash
-# Schedule a post for a specific time
-x schedule save "Big announcement coming!" --time "2024-01-15 09:00"
+# Save a post for a future time (stored locally; nothing is sent to X)
+x schedule save "Big announcement coming!" --time "tomorrow at 9am"
 
 # Schedule using natural language
 x schedule save "Good morning!" --time "tomorrow at 9am"
 x schedule save "Meeting reminder" --time "in 2 hours"
-x schedule save "Weekly update" --time "next monday at 10am"
+x schedule save "Weekly update" --time "next monday"
 
 # List scheduled posts
 x schedule list
@@ -463,8 +342,15 @@ x schedule list --all
 # Cancel a scheduled post
 x schedule cancel <id>
 
-# Post a scheduled post immediately
+# Preview a post; preview is the default and makes no network write
 x schedule post <id>
+
+# Explicitly submit one post to X
+x schedule post <id> --execute
+
+# Preview all due posts, then explicitly submit them when ready
+x schedule run
+x schedule run --execute
 ```
 
 ### Time Format Support
@@ -472,9 +358,9 @@ x schedule post <id>
 X-CLI supports multiple time formats:
 
 **Absolute Times:**
-- `2024-01-15 09:00` - Date and time
-- `2024-01-15 09:00:00` - With seconds
-- `01/15/2024 09:00` - US date format
+- `2030-01-15 09:00` - Date and time
+- `2030-01-15 09:00:00` - With seconds
+- `01/15/2030 09:00` - US date format
 
 **Relative Times:**
 - `in 30 minutes`
@@ -484,7 +370,6 @@ X-CLI supports multiple time formats:
 - `30 minutes from now`
 
 **Natural Language:**
-- `now`
 - `tomorrow`
 - `tomorrow at 9am`
 - `tomorrow at 2pm`
@@ -503,7 +388,8 @@ Each scheduled post includes:
 - Post text
 - Scheduled time
 - Creation time
-- Status (pending, posted, cancelled)
+- Status (pending, posting, posted, unknown, cancelled)
+- Attempt time and outcome error, if a request was made
 
 ### Status Icons
 
@@ -511,16 +397,9 @@ When listing scheduled posts:
 - `⏳` - Pending (waiting to be posted)
 - `✓` - Posted (successfully posted)
 - `✗` - Cancelled (cancelled before posting)
+- `!` - A request was attempted or its outcome is unknown
 
-### Automation
-
-For automated posting, you can run a scheduler:
-
-```bash
-# Check and post due posts (can be run via cron)
-# This is a placeholder for future daemon mode
-*/5 * * * * x schedule process-due
-```
+`--execute` is required for every scheduled publishing command. Before calling X, the CLI records a durable attempt state. If the request times out or the process stops after sending it, that schedule will not be retried automatically because X may already have accepted it. Check the account manually before creating another post. There is no daemon or cron mode.
 
 ---
 
@@ -837,19 +716,19 @@ x mentions --since 1h -j | jq '.mentions[] | select(.is_new == true)'
 
 ## Analytics Dashboard
 
-Track engagement metrics and analyze your X performance:
+Fetch account and post metrics, then keep local snapshots so follower and engagement changes can be compared across runs. Analytics commands read X data; they do not publish posts.
 
 ### User Analytics
 
 ```bash
-# Get comprehensive analytics for a user (last 30 days)
-x analytics --user navalcadet --days 30
+# Get account analytics for a user (last 30 days)
+x analytics --user <username> --days 30
 
 # Export analytics to JSON
-x analytics --user navalcadet --export analytics.json
+x analytics --user <username> --export analytics.json
 
 # Export analytics to CSV
-x analytics --user navalcadet --export analytics.csv
+x analytics --user <username> --export analytics.csv
 ```
 
 **User Analytics Report includes:**
@@ -900,7 +779,7 @@ x analytics --user navalcadet --best-times
 
 ### Data Storage
 
-Analytics data is stored in: `~/.config/x-cli/analytics.db`
+Analytics data is stored locally in `~/.config/x-cli/analytics.db`. Repeated account runs update the stored post rows while adding new metric and follower snapshots.
 
 The database includes:
 - Tweet records with timestamps
@@ -911,12 +790,12 @@ The database includes:
 
 **JSON Export:**
 ```bash
-x analytics --user navalcadet --export user-analytics.json
+x analytics --user <username> --export user-analytics.json
 ```
 
 **CSV Export:**
 ```bash
-x analytics --user navalcadet --export user-analytics.csv
+x analytics --user <username> --export user-analytics.csv
 ```
 
 CSV columns: tweet_id, text, created_at, likes, retweets, replies, quotes, views, bookmarks, recorded_at
@@ -989,7 +868,8 @@ cp mcp-config.json ~/.config/claude/claude_desktop_config.json
 - `x schedule save` - Schedule a post for later
 - `x schedule list` - List scheduled posts
 - `x schedule cancel` - Cancel a scheduled post
-- `x schedule post` - Post a scheduled post now
+- `x schedule post <id>` - Preview a scheduled post; add `--execute` to publish
+- `x schedule run` - Preview due posts; add `--execute` to publish due posts
 
 ### Templates
 - `x template save` - Save a template
@@ -1100,11 +980,13 @@ cd X-CLI
 go build ./cmd/x
 
 # Test
-go test ./...
+go test -p 2 ./...
 
 # Run
 go run ./cmd/x --help
 ```
+
+Schedule and analytics tests use local fixtures; they do not post or contact live accounts.
 
 ---
 

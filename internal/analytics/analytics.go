@@ -122,9 +122,17 @@ func NewAnalyticsCollector(client *xapi.Client) (*AnalyticsCollector, error) {
 	if err != nil {
 		return nil, fmt.Errorf("get home directory: %w", err)
 	}
-
 	dbPath := filepath.Join(homeDir, ".config", "x-cli", "analytics.db")
-	if err := os.MkdirAll(filepath.Dir(dbPath), 0755); err != nil {
+	return NewAnalyticsCollectorAt(client, dbPath)
+}
+
+// NewAnalyticsCollectorAt points the collector at an explicit local database.
+// It is useful for isolated profiles and temporary fixture-backed runs.
+func NewAnalyticsCollectorAt(client *xapi.Client, dbPath string) (*AnalyticsCollector, error) {
+	if strings.TrimSpace(dbPath) == "" {
+		return nil, fmt.Errorf("analytics database path cannot be empty")
+	}
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0700); err != nil {
 		return nil, fmt.Errorf("create config directory: %w", err)
 	}
 
@@ -137,7 +145,7 @@ func NewAnalyticsCollector(client *xapi.Client) (*AnalyticsCollector, error) {
 	}
 
 	if err := collector.load(); err != nil {
-		return collector, nil
+		return nil, err
 	}
 
 	return collector, nil
@@ -192,8 +200,32 @@ func (c *AnalyticsCollector) saveLocked() error {
 		return fmt.Errorf("marshal analytics db: %w", err)
 	}
 
-	if err := os.WriteFile(c.dbPath, data, 0600); err != nil {
-		return fmt.Errorf("write analytics db: %w", err)
+	if err := os.MkdirAll(filepath.Dir(c.dbPath), 0700); err != nil {
+		return fmt.Errorf("create analytics directory: %w", err)
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(c.dbPath), ".analytics-*.tmp")
+	if err != nil {
+		return fmt.Errorf("create analytics database temp file: %w", err)
+	}
+	tmpName := tmp.Name()
+	defer func() { _ = os.Remove(tmpName) }()
+	if err := tmp.Chmod(0600); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("set analytics database permissions: %w", err)
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("write analytics database: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("sync analytics database: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close analytics database: %w", err)
+	}
+	if err := os.Rename(tmpName, c.dbPath); err != nil {
+		return fmt.Errorf("replace analytics database: %w", err)
 	}
 
 	return nil
@@ -209,7 +241,19 @@ func (c *AnalyticsCollector) RecordTweet(tweet model.Tweet) error {
 		RecordedAt: time.Now(),
 	}
 
-	c.tweets[screenName] = append(c.tweets[screenName], record)
+	userRecords := c.tweets[screenName]
+	updated := false
+	for i := range userRecords {
+		if userRecords[i].Tweet.ID == tweet.ID {
+			userRecords[i] = record
+			updated = true
+			break
+		}
+	}
+	if !updated {
+		userRecords = append(userRecords, record)
+	}
+	c.tweets[screenName] = userRecords
 
 	metrics := EngagementMetrics{
 		TweetID:    tweet.ID,

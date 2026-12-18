@@ -90,6 +90,9 @@ type Globals struct {
 
 	Config *config.Config `kong:"-"`
 	Client *xapi.Client   `kong:"-"`
+
+	schedulePath  string `kong:"-"`
+	analyticsPath string `kong:"-"`
 }
 
 func (g *Globals) AfterApply() error {

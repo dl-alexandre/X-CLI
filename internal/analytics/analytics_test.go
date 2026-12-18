@@ -88,6 +88,51 @@ func TestRecordTweet(t *testing.T) {
 	}
 }
 
+func TestRecordTweetUpdatesExistingFixturePost(t *testing.T) {
+	collector := createTestCollector(t)
+	first := createTestTweet("fixture-123", "fixture-user", "hello", 1, 0, 0)
+	second := createTestTweet("fixture-123", "fixture-user", "hello updated", 4, 1, 0)
+	if err := collector.RecordTweet(first); err != nil {
+		t.Fatal(err)
+	}
+	if err := collector.RecordTweet(second); err != nil {
+		t.Fatal(err)
+	}
+
+	collector.mu.RLock()
+	defer collector.mu.RUnlock()
+	if got := len(collector.tweets["fixture-user"]); got != 1 {
+		t.Fatalf("stored tweet rows = %d, want 1", got)
+	}
+	if got := len(collector.metrics["fixture-123"]); got != 2 {
+		t.Fatalf("stored metrics samples = %d, want 2", got)
+	}
+	if got := collector.tweets["fixture-user"][0].Tweet.Text; got != "hello updated" {
+		t.Fatalf("latest stored text = %q", got)
+	}
+}
+
+func TestAnalyticsCollectorAtPersistsOnlyInFixtureDirectory(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "fixtures", "analytics.json")
+	collector, err := NewAnalyticsCollectorAt(nil, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := collector.RecordTweet(createTestTweet("fixture-1", "fixture-user", "offline", 2, 1, 0)); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := NewAnalyticsCollectorAt(nil, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened.mu.RLock()
+	defer reopened.mu.RUnlock()
+	if got := len(reopened.tweets["fixture-user"]); got != 1 {
+		t.Fatalf("reopened fixture posts = %d, want 1", got)
+	}
+}
+
 func TestRecordUserSnapshot(t *testing.T) {
 	collector := createTestCollector(t)
 

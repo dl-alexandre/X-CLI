@@ -1,6 +1,8 @@
 package schedule
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,11 +16,14 @@ import (
 )
 
 type ScheduledTweet struct {
-	ID        string    `json:"id"`
-	Text      string    `json:"text"`
-	Scheduled time.Time `json:"scheduled"`
-	CreatedAt time.Time `json:"created_at"`
-	Status    string    `json:"status"`
+	ID          string    `json:"id"`
+	Text        string    `json:"text"`
+	Scheduled   time.Time `json:"scheduled"`
+	CreatedAt   time.Time `json:"created_at"`
+	Status      string    `json:"status"`
+	AttemptedAt time.Time `json:"attempted_at,omitempty"`
+	PostedAt    time.Time `json:"posted_at,omitempty"`
+	LastError   string    `json:"last_error,omitempty"`
 }
 
 type ScheduleStore struct {
@@ -27,12 +32,15 @@ type ScheduleStore struct {
 }
 
 var (
-	ErrNotFound         = errors.New("scheduled tweet not found")
-	ErrInvalidTime      = errors.New("invalid scheduled time")
-	ErrTimeInPast       = errors.New("scheduled time is in the past")
-	ErrEmptyText        = errors.New("tweet text cannot be empty")
-	ErrAlreadyPosted    = errors.New("tweet already posted")
-	ErrAlreadyCancelled = errors.New("tweet already cancelled")
+	ErrNotFound          = errors.New("scheduled tweet not found")
+	ErrInvalidTime       = errors.New("invalid scheduled time")
+	ErrTimeInPast        = errors.New("scheduled time is in the past")
+	ErrEmptyText         = errors.New("tweet text cannot be empty")
+	ErrAlreadyPosted     = errors.New("tweet already posted")
+	ErrAlreadyCancelled  = errors.New("tweet already cancelled")
+	ErrDuplicateSchedule = errors.New("an identical post is already scheduled for that time")
+	ErrAlreadyAttempted  = errors.New("post has already been attempted and will not be retried automatically")
+	ErrStoreLocked       = errors.New("schedule store is busy; retry the command")
 )
 
 func NewScheduleStore() (*ScheduleStore, error) {
@@ -42,6 +50,10 @@ func NewScheduleStore() (*ScheduleStore, error) {
 	}
 
 	schedulePath := filepath.Join(home, ".config", "x-cli", "scheduled.json")
+	return NewScheduleStoreAt(schedulePath)
+}
+
+func NewScheduleStoreAt(schedulePath string) (*ScheduleStore, error) {
 	store := &ScheduleStore{
 		filePath: schedulePath,
 		tweets:   make(map[string]ScheduledTweet),
@@ -64,7 +76,7 @@ func (s *ScheduleStore) load() error {
 }
 
 func (s *ScheduleStore) save() error {
-	if err := os.MkdirAll(filepath.Dir(s.filePath), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(s.filePath), 0700); err != nil {
 		return err
 	}
 
@@ -73,7 +85,28 @@ func (s *ScheduleStore) save() error {
 		return err
 	}
 
-	return os.WriteFile(s.filePath, data, 0644)
+	tmp, err := os.CreateTemp(filepath.Dir(s.filePath), ".scheduled-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer func() { _ = os.Remove(tmpName) }()
+	if err := tmp.Chmod(0600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, s.filePath)
 }
 
 func (s *ScheduleStore) Schedule(text string, scheduled time.Time) (*ScheduledTweet, error) {
@@ -86,23 +119,32 @@ func (s *ScheduleStore) Schedule(text string, scheduled time.Time) (*ScheduledTw
 		return nil, ErrTimeInPast
 	}
 
-	id := generateID()
-	now := time.Now()
+	var tweet ScheduledTweet
+	err := s.withLock(func() error {
+		for _, existing := range s.tweets {
+			if existing.Status != "cancelled" && existing.Text == text && existing.Scheduled.Equal(scheduled) {
+				return ErrDuplicateSchedule
+			}
+		}
 
-	tweet := ScheduledTweet{
-		ID:        id,
-		Text:      text,
-		Scheduled: scheduled,
-		CreatedAt: now,
-		Status:    "pending",
-	}
-
-	s.tweets[id] = tweet
-
-	if err := s.save(); err != nil {
+		id := generateID()
+		for s.tweets[id].ID != "" {
+			id = generateID()
+		}
+		now := time.Now()
+		tweet = ScheduledTweet{
+			ID:        id,
+			Text:      text,
+			Scheduled: scheduled,
+			CreatedAt: now,
+			Status:    "pending",
+		}
+		s.tweets[id] = tweet
+		return s.save()
+	})
+	if err != nil {
 		return nil, err
 	}
-
 	return &tweet, nil
 }
 
@@ -116,39 +158,121 @@ func (s *ScheduleStore) Get(id string) (*ScheduledTweet, error) {
 }
 
 func (s *ScheduleStore) Cancel(id string) error {
-	tweet, exists := s.tweets[id]
-	if !exists {
-		return ErrNotFound
-	}
-
-	if tweet.Status == "posted" {
-		return ErrAlreadyPosted
-	}
-
-	if tweet.Status == "cancelled" {
-		return ErrAlreadyCancelled
-	}
-
-	tweet.Status = "cancelled"
-	s.tweets[id] = tweet
-
-	return s.save()
+	return s.withLock(func() error {
+		tweet, exists := s.tweets[id]
+		if !exists {
+			return ErrNotFound
+		}
+		if tweet.Status == "posted" {
+			return ErrAlreadyPosted
+		}
+		if tweet.Status == "cancelled" {
+			return ErrAlreadyCancelled
+		}
+		if tweet.Status != "pending" {
+			return ErrAlreadyAttempted
+		}
+		tweet.Status = "cancelled"
+		s.tweets[id] = tweet
+		return s.save()
+	})
 }
 
 func (s *ScheduleStore) MarkPosted(id string) error {
-	tweet, exists := s.tweets[id]
-	if !exists {
-		return ErrNotFound
+	return s.withLock(func() error {
+		tweet, exists := s.tweets[id]
+		if !exists {
+			return ErrNotFound
+		}
+		if tweet.Status == "cancelled" {
+			return ErrAlreadyCancelled
+		}
+		if tweet.Status == "posted" {
+			return ErrAlreadyPosted
+		}
+		if tweet.Status != "posting" {
+			return ErrAlreadyAttempted
+		}
+		tweet.Status = "posted"
+		tweet.PostedAt = time.Now()
+		tweet.LastError = ""
+		s.tweets[id] = tweet
+		return s.save()
+	})
+}
+
+// ClaimPosting persists the attempt state before the network request. A later
+// invocation will refuse to send the same schedule again, including after a
+// timeout where X may have accepted the post but the response was lost.
+func (s *ScheduleStore) ClaimPosting(id string) error {
+	return s.withLock(func() error {
+		tweet, exists := s.tweets[id]
+		if !exists {
+			return ErrNotFound
+		}
+		if tweet.Status != "pending" {
+			if tweet.Status == "cancelled" {
+				return ErrAlreadyCancelled
+			}
+			if tweet.Status == "posted" {
+				return ErrAlreadyPosted
+			}
+			return ErrAlreadyAttempted
+		}
+		tweet.Status = "posting"
+		tweet.AttemptedAt = time.Now()
+		s.tweets[id] = tweet
+		return s.save()
+	})
+}
+
+// MarkUnknown records an ambiguous API outcome. It is intentionally terminal:
+// the caller must check the account manually before creating another post.
+func (s *ScheduleStore) MarkUnknown(id string, cause error) error {
+	return s.withLock(func() error {
+		tweet, exists := s.tweets[id]
+		if !exists {
+			return ErrNotFound
+		}
+		if tweet.Status != "posting" {
+			return ErrAlreadyAttempted
+		}
+		tweet.Status = "unknown"
+		if cause != nil {
+			tweet.LastError = cause.Error()
+		}
+		s.tweets[id] = tweet
+		return s.save()
+	})
+}
+
+func (s *ScheduleStore) withLock(fn func() error) error {
+	if s.tweets == nil {
+		s.tweets = make(map[string]ScheduledTweet)
 	}
-
-	if tweet.Status == "cancelled" {
-		return ErrAlreadyCancelled
+	if err := os.MkdirAll(filepath.Dir(s.filePath), 0700); err != nil {
+		return err
 	}
+	lockPath := s.filePath + ".lock"
+	if err := os.Mkdir(lockPath, 0700); err != nil {
+		if os.IsExist(err) {
+			return ErrStoreLocked
+		}
+		return err
+	}
+	defer func() { _ = os.Remove(lockPath) }()
 
-	tweet.Status = "posted"
-	s.tweets[id] = tweet
-
-	return s.save()
+	data, err := os.ReadFile(s.filePath)
+	if err == nil {
+		latest := make(map[string]ScheduledTweet)
+		if err := json.Unmarshal(data, &latest); err != nil {
+			return err
+		}
+		s.tweets = latest
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	return fn()
 }
 
 func (s *ScheduleStore) List() []ScheduledTweet {
@@ -197,13 +321,17 @@ func (s *ScheduleStore) GetDue() []ScheduledTweet {
 }
 
 func (s *ScheduleStore) Delete(id string) error {
-	if _, exists := s.tweets[id]; !exists {
-		return ErrNotFound
-	}
-
-	delete(s.tweets, id)
-
-	return s.save()
+	return s.withLock(func() error {
+		tweet, exists := s.tweets[id]
+		if !exists {
+			return ErrNotFound
+		}
+		if tweet.Status != "pending" && tweet.Status != "cancelled" {
+			return ErrAlreadyAttempted
+		}
+		delete(s.tweets, id)
+		return s.save()
+	})
 }
 
 func (s *ScheduleStore) Count() int {
@@ -221,6 +349,10 @@ func (s *ScheduleStore) PendingCount() int {
 }
 
 func generateID() string {
+	var id [16]byte
+	if _, err := rand.Read(id[:]); err == nil {
+		return hex.EncodeToString(id[:])
+	}
 	return fmt.Sprintf("%d", time.Now().UnixNano())
 }
 

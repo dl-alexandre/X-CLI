@@ -18,23 +18,30 @@ type AnalyticsCmd struct {
 }
 
 func (c *AnalyticsCmd) Run(globals *Globals) error {
-	collector, err := analytics.NewAnalyticsCollector(globals.Client)
+	collector, err := newAnalyticsCollector(globals)
 	if err != nil {
 		return fmt.Errorf("create analytics collector: %w", err)
 	}
 
 	switch {
-	case c.User != "":
-		return c.runUserAnalytics(globals, collector)
-	case c.Tweet != "":
-		return c.runTweetAnalytics(globals, collector)
 	case c.Trending:
 		return c.runTrendingAnalytics(globals, collector)
 	case c.BestTimes:
 		return c.runBestTimesAnalytics(globals, collector)
+	case c.User != "":
+		return c.runUserAnalytics(globals, collector)
+	case c.Tweet != "":
+		return c.runTweetAnalytics(globals, collector)
 	default:
-		return fmt.Errorf("specify one of: --user, --post, --trending, or --best-times")
+		return fmt.Errorf("specify one of: --user, --tweet, --trending, or --best-times")
 	}
+}
+
+func newAnalyticsCollector(globals *Globals) (*analytics.AnalyticsCollector, error) {
+	if globals.analyticsPath != "" {
+		return analytics.NewAnalyticsCollectorAt(globals.Client, globals.analyticsPath)
+	}
+	return analytics.NewAnalyticsCollector(globals.Client)
 }
 
 func (c *AnalyticsCmd) runUserAnalytics(globals *Globals, collector *analytics.AnalyticsCollector) error {
@@ -68,6 +75,9 @@ func (c *AnalyticsCmd) runTrendingAnalytics(globals *Globals, collector *analyti
 	if c.User == "" {
 		return fmt.Errorf("--user is required for trending topics")
 	}
+	if _, err := collector.CollectUserAnalytics(xapi.NormalizeScreenName(c.User), c.Days); err != nil {
+		return fmt.Errorf("collect account data for trending analysis: %w", err)
+	}
 
 	topics, err := collector.GetTrendingTopics(xapi.NormalizeScreenName(c.User), c.Days)
 	if err != nil {
@@ -80,6 +90,9 @@ func (c *AnalyticsCmd) runTrendingAnalytics(globals *Globals, collector *analyti
 func (c *AnalyticsCmd) runBestTimesAnalytics(globals *Globals, collector *analytics.AnalyticsCollector) error {
 	if c.User == "" {
 		return fmt.Errorf("--user is required for best posting times")
+	}
+	if _, err := collector.CollectUserAnalytics(xapi.NormalizeScreenName(c.User), c.Days); err != nil {
+		return fmt.Errorf("collect account data for posting-time analysis: %w", err)
 	}
 
 	times, err := collector.GetBestPostingTimes(xapi.NormalizeScreenName(c.User))
