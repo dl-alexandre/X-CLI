@@ -12,7 +12,7 @@ require (
 	github.com/refraction-networking/utls v1.8.2
 	github.com/rodaine/table v1.4.1
 	github.com/spf13/viper v1.21.0
-	github.com/zalando/go-keyring v0.2.8
+	github.com/zalando/go-keyring v0.2.9
 	golang.org/x/text v0.45.0
 )
 
