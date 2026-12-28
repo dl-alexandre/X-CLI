@@ -6,10 +6,10 @@ github.com/alecthomas/repr v0.5.2 h1:SU73FTI9D1P5UNtvseffFSGmdNci/O6RsqzeXJtP0Qs
 github.com/alecthomas/repr v0.5.2/go.mod h1:Fr0507jx4eOXV7AlPV6AVZLYrLIuIeSOWtW57eE/O/4=
 github.com/andybalholm/brotli v1.3.0 h1:IdkhjSe/+34U+fP7FSR2Q6Poj1hnHUa2GoWmzXJd6qY=
 github.com/andybalholm/brotli v1.3.0/go.mod h1:rzTDkvFWvIrjDXZHkuS16NPggd91W3kUSvPlQ1pLaKY=
-github.com/chromedp/cdproto v0.162.2 h1:FMOYWI4gmoc77zPHItJmxNZgzc0mYkCZcJ2r+DhuSmE=
-github.com/chromedp/cdproto v0.162.2/go.mod h1:h68JaIuFr9o3yiayxEYhBdvaxgYO3shDrPSYhNlyfu0=
-github.com/chromedp/chromedp v0.24.8 h1:4G5nbRfAwyd77xBn9W0xstMOBUlWjzeE6q6APQDmKjg=
-github.com/chromedp/chromedp v0.24.8/go.mod h1:hbK42YeL5ZGITwaX49ro9A1DEWaE3wIPkcHvkKv9Kfo=
+github.com/chromedp/cdproto v0.162.7 h1:pQoKy/onbhpK13On62R3985i8/75Oktl46rtLAym6Yw=
+github.com/chromedp/cdproto v0.162.7/go.mod h1:h68JaIuFr9o3yiayxEYhBdvaxgYO3shDrPSYhNlyfu0=
+github.com/chromedp/chromedp v0.24.9 h1:2P8yfWHW8WZCYtDaKinbyFNR9/FG4bzm4CprqAYZnL0=
+github.com/chromedp/chromedp v0.24.9/go.mod h1:srrfn1jl/7w5WCu11lFXYY7sVWEiT/DDHZwxH1mkIQw=
 github.com/clipperhouse/uax29/v2 v2.7.0 h1:+gs4oBZ2gPfVrKPthwbMzWZDaAFPGYK72F0NJv2v7Vk=
 github.com/clipperhouse/uax29/v2 v2.7.0/go.mod h1:EFJ2TJMRUaplDxHKj1qAEhCtQPW2tJSwu5BF98AuoVM=
 github.com/danieljoos/wincred v1.2.3 h1:v7dZC2x32Ut3nEfRH+vhoZGvN72+dQ/snVXo/vMFLdQ=
